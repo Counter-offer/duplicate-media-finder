@@ -5,8 +5,11 @@
 - Windows 10 or later
 - For the packaged EXE: no Python installation is required
 - `ffmpeg` and `ffprobe` on `PATH` for video duration and scene comparison
+- Korean or English UI selected automatically from the Windows user-interface language
 
 Pillow is bundled in the EXE. When running from source, install it with `python -m pip install Pillow` to enable perceptual image comparison and image metadata.
+
+The interface uses Korean when Windows is set to Korean and English otherwise. It checks the Windows UI language when the app starts.
 
 ## Run from source
 
@@ -43,6 +46,7 @@ Similarity matches are suggestions. Cropping, edits, color changes, or very diff
 - Windows 10 이상
 - 배포 EXE 실행에는 Python이 필요하지 않습니다.
 - 영상 길이와 장면 비교에는 PATH에 등록된 `ffmpeg`, `ffprobe`가 필요합니다.
+- Windows 사용자 인터페이스 언어가 한국어면 앱이 한국어로, 그 외에는 영어로 실행됩니다. 시작할 때 언어를 감지합니다.
 
 Pillow는 EXE에 포함되어 있습니다. 소스 코드를 직접 실행한다면 `python -m pip install Pillow`로 설치하면 이미지 메타데이터와 유사 이미지 비교를 사용할 수 있습니다.
 

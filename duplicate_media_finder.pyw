@@ -1,6 +1,7 @@
 import ctypes
 import hashlib
 import json
+import locale
 import os
 import queue
 import shutil
@@ -18,6 +19,83 @@ IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tif", ".tiff", ".
 VIDEO_EXTENSIONS = {".3gp", ".avi", ".m2ts", ".m4v", ".mkv", ".mov", ".mp4", ".mpeg", ".mpg", ".mts", ".ts", ".webm", ".wmv"}
 MEDIA_EXTENSIONS = IMAGE_EXTENSIONS | VIDEO_EXTENSIONS
 MAX_FOLDERS = 5
+
+
+def detect_ui_language():
+    """Use the current Windows user-interface language; default to English."""
+    if os.name == "nt":
+        try:
+            language_id = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+            return "ko" if language_id & 0x3FF == 0x12 else "en"
+        except Exception:
+            pass
+    try:
+        language = locale.getlocale()[0] or ""
+        return "ko" if language.lower().startswith("ko") else "en"
+    except Exception:
+        return "en"
+
+
+TRANSLATIONS = {
+    "ko": {},
+    "en": {
+        "이미지": "Image",
+        "영상": "Video",
+        "오류": "Error",
+        "중복 미디어 탐색기": "Duplicate Media Finder",
+        "여러 폴더를 한 번에 비교하고, 중복 후보를 확인한 뒤 휴지통으로 정리하세요.": "Compare multiple folders, review duplicate candidates, and move selected files to the Recycle Bin.",
+        "분석할 폴더": "Folders to scan",
+        "＋ 폴더 추가": "＋ Add folder",
+        "선택 제거": "Remove selected",
+        "하위 폴더 포함": "Include subfolders",
+        "분석 옵션": "Scan options",
+        "유사 이미지 비교": "Compare similar images",
+        "영상 주요 장면 비교": "Compare key video frames",
+        "이미지 민감도": "Image sensitivity",
+        "낮음": "Lower",
+        "영상 민감도": "Video sensitivity",
+        "민감도를 높이면 더 넓게 후보를 찾습니다.": "Higher sensitivity finds more potential matches.",
+        "분석 결과": "Scan results",
+        "폴더를 추가하고 분석을 시작하세요.": "Add folders and start a scan.",
+        "중복 그룹 / 파일": "Duplicate group / file",
+        "구분": "Recommendation",
+        "유형": "Type",
+        "크기": "Size",
+        "메타데이터": "Metadata",
+        "경로": "Path",
+        "준비됨": "Ready",
+        "🔎  중복 탐색": "🔎  Find duplicates",
+        "후보 자동 선택": "Select recommendations",
+        "선택 항목 휴지통으로": "Move selected to Recycle Bin",
+        "파일 열기": "Open file",
+        "FFmpeg 미설치: 영상 길이/장면 비교 제한": "FFmpeg not found: video duration/frame comparison is limited",
+        "Pillow 미설치: 이미지/영상 유사 비교 제한": "Pillow not found: visual similarity checks are limited",
+        "폴더 제한": "Folder limit",
+        "최대 {count}개 폴더까지 선택할 수 있습니다.": "You can select up to {count} folders.",
+        "분석할 폴더 선택": "Select a folder to scan",
+        "폴더 선택": "Select folders",
+        "먼저 분석할 폴더를 하나 이상 추가해 주세요.": "Add at least one folder before starting a scan.",
+        "파일을 찾고 메타데이터를 분석하는 중…": "Finding media and analyzing metadata…",
+        "분석 중": "Scanning",
+        "분석 완료 · 그룹을 펼쳐 파일과 메타데이터를 확인하세요.": "Scan complete · Expand a group to review its files and metadata.",
+        "분석 중 오류가 발생했습니다.": "An error occurred while scanning.",
+        "분석 오류": "Scan error",
+        "완전 일치": "Exact duplicate",
+        "유사 후보": "Similar candidate",
+        "약 {size} 절약": "~{size} recoverable",
+        "보관 추천": "Recommended to keep",
+        "정리 후보": "Candidate to remove",
+        "각 그룹의 첫 파일을 보관하고 나머지 후보를 선택했습니다.": "Selected all candidates while keeping the first file in each group.",
+        "선택 항목": "Selection",
+        "휴지통으로 보낼 파일을 선택해 주세요.": "Select files to move to the Recycle Bin.",
+        "휴지통으로 이동": "Move to Recycle Bin",
+        "선택한 {count}개 파일({size})을 휴지통으로 이동할까요?\n\n폴더 안의 파일을 직접 검토한 뒤 진행해 주세요.": "Move {count} selected file(s) ({size}) to the Recycle Bin?\n\nReview the files in the folder before continuing.",
+        "일부 파일을 이동하지 못했습니다": "Some files could not be moved",
+        "{count}개 파일을 휴지통으로 이동했습니다. 남은 분석 결과를 갱신했습니다.": "Moved {count} file(s) to the Recycle Bin. Updated the remaining results.",
+        "휴지통 이동 실패 (코드 {result})": "Could not move to Recycle Bin (code {result})",
+        "휴지통 이동은 Windows에서만 지원합니다.": "Moving files to the Recycle Bin is supported on Windows only.",
+    },
+}
 
 
 def tool_path(name):
@@ -223,16 +301,18 @@ def scan_media(folders, recursive, image_threshold, video_threshold, callback, s
     return records, matches
 
 
-def send_to_recycle_bin(path):
+def send_to_recycle_bin(path, language="ko"):
     if os.name == "nt":
         class SHFILEOPSTRUCTW(ctypes.Structure):
             _fields_ = [("hwnd", ctypes.c_void_p), ("wFunc", ctypes.c_uint), ("pFrom", ctypes.c_wchar_p), ("pTo", ctypes.c_wchar_p), ("fFlags", ctypes.c_ushort), ("fAnyOperationsAborted", ctypes.c_bool), ("hNameMappings", ctypes.c_void_p), ("lpszProgressTitle", ctypes.c_wchar_p)]
         op = SHFILEOPSTRUCTW(None, 3, str(path) + "\0\0", None, 0x0040 | 0x0010, False, None, None)
         result = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
         if result != 0 or op.fAnyOperationsAborted:
-            raise OSError(f"휴지통 이동 실패 (코드 {result})")
+            message = f"Recycle Bin move failed (code {result})" if language == "en" else f"휴지통 이동 실패 (코드 {result})"
+            raise OSError(message)
     else:
-        raise OSError("휴지통 이동은 Windows에서만 지원합니다.")
+        message = "Moving files to the Recycle Bin is supported on Windows only." if language == "en" else "휴지통 이동은 Windows에서만 지원합니다."
+        raise OSError(message)
 
 
 class ToggleChip(tk.Label):
@@ -298,7 +378,8 @@ class ValueSlider(tk.Canvas):
 class DuplicateMediaFinder:
     def __init__(self, root):
         self.root = root
-        self.root.title("중복 미디어 탐색기")
+        self.language = detect_ui_language()
+        self.root.title(self.tr("중복 미디어 탐색기"))
         self.root.geometry("1280x880")
         self.root.minsize(1100, 760)
         self.folders = []
@@ -311,6 +392,10 @@ class DuplicateMediaFinder:
         self._style()
         self._build()
         self.root.after(120, self._poll)
+
+    def tr(self, text, **values):
+        translated = TRANSLATIONS.get(self.language, {}).get(text, text)
+        return translated.format(**values) if values else translated
 
     def _style(self):
         self.colors = {"bg": "#10131A", "surface": "#191E28", "surface2": "#222936", "field": "#131821", "border": "#303847", "text": "#F2F4F8", "muted": "#9AA5B5", "accent": "#8B6CFF", "teal": "#5DE0C2", "warn": "#FFB86B"}
@@ -346,8 +431,8 @@ class DuplicateMediaFinder:
         frame.columnconfigure(0, weight=1)
         frame.rowconfigure(5, weight=1)
         ttk.Label(frame, text="MEDIA LIBRARY TOOLS", style="Muted.TLabel").grid(row=0, column=0, sticky="w")
-        ttk.Label(frame, text="중복 미디어 탐색기", style="Title.TLabel").grid(row=1, column=0, sticky="w", pady=(2, 3))
-        ttk.Label(frame, text="여러 폴더를 한 번에 비교하고, 중복 후보를 확인한 뒤 휴지통으로 정리하세요.", style="Muted.TLabel").grid(row=2, column=0, sticky="w", pady=(0, 15))
+        ttk.Label(frame, text=self.tr("중복 미디어 탐색기"), style="Title.TLabel").grid(row=1, column=0, sticky="w", pady=(2, 3))
+        ttk.Label(frame, text=self.tr("여러 폴더를 한 번에 비교하고, 중복 후보를 확인한 뒤 휴지통으로 정리하세요."), style="Muted.TLabel").grid(row=2, column=0, sticky="w", pady=(0, 15))
 
         folder_card = tk.Frame(frame, bg=self.colors["surface"], padx=19, pady=16, highlightthickness=1, highlightbackground=self.colors["border"])
         folder_card.grid(row=3, column=0, sticky="ew", pady=(0, 10))
@@ -355,39 +440,39 @@ class DuplicateMediaFinder:
         header = ttk.Frame(folder_card, style="App.TFrame")
         header.configure(style="Card.TLabel")
         header.grid(row=0, column=0, columnspan=2, sticky="ew")
-        tk.Label(header, text="분석할 폴더", bg=self.colors["surface"], fg=self.colors["text"], font=("Segoe UI", 12, "bold")).pack(side="left")
+        tk.Label(header, text=self.tr("분석할 폴더"), bg=self.colors["surface"], fg=self.colors["text"], font=("Segoe UI", 12, "bold")).pack(side="left")
         self.folder_count = tk.Label(header, text="0 / 5", bg=self.colors["surface2"], fg=self.colors["teal"], font=("Segoe UI", 10, "bold"), padx=11, pady=5)
         self.folder_count.pack(side="right")
         self.folder_list = tk.Listbox(folder_card, height=3, bg=self.colors["field"], fg=self.colors["text"], selectbackground="#393254", relief="flat", borderwidth=0, highlightthickness=0, font=("Segoe UI", 11), activestyle="none")
         self.folder_list.grid(row=1, column=0, rowspan=2, sticky="ew", pady=(8, 0), padx=(0, 10))
         buttons = ttk.Frame(folder_card, style="App.TFrame")
         buttons.grid(row=1, column=1, sticky="ne", pady=(8, 0))
-        ttk.Button(buttons, text="＋ 폴더 추가", command=self.add_folder).pack(fill="x", pady=(0, 6))
-        ttk.Button(buttons, text="선택 제거", command=self.remove_folder).pack(fill="x")
+        ttk.Button(buttons, text=self.tr("＋ 폴더 추가"), command=self.add_folder).pack(fill="x", pady=(0, 6))
+        ttk.Button(buttons, text=self.tr("선택 제거"), command=self.remove_folder).pack(fill="x")
         self.recursive = tk.BooleanVar(value=True)
-        ToggleChip(folder_card, "하위 폴더 포함", self.recursive, self.colors).grid(row=3, column=0, sticky="w", pady=(8, 0))
+        ToggleChip(folder_card, self.tr("하위 폴더 포함"), self.recursive, self.colors).grid(row=3, column=0, sticky="w", pady=(8, 0))
 
         options = tk.Frame(frame, bg=self.colors["surface"], padx=19, pady=16, highlightthickness=1, highlightbackground=self.colors["border"])
         options.grid(row=4, column=0, sticky="ew", pady=(0, 10))
-        tk.Label(options, text="분석 옵션", bg=self.colors["surface"], fg=self.colors["text"], font=("Segoe UI", 12, "bold")).grid(row=0, column=0, sticky="w", padx=(0, 22))
+        tk.Label(options, text=self.tr("분석 옵션"), bg=self.colors["surface"], fg=self.colors["text"], font=("Segoe UI", 12, "bold")).grid(row=0, column=0, sticky="w", padx=(0, 22))
         self.similar_images = tk.BooleanVar(value=True)
         self.similar_videos = tk.BooleanVar(value=True)
-        ToggleChip(options, "유사 이미지 비교", self.similar_images, self.colors).grid(row=0, column=1, sticky="w", padx=(0, 12))
-        ToggleChip(options, "영상 주요 장면 비교", self.similar_videos, self.colors).grid(row=0, column=2, sticky="w", padx=(0, 12))
-        tk.Label(options, text="이미지 민감도", bg=self.colors["surface"], fg=self.colors["muted"], font=("Segoe UI", 10)).grid(row=1, column=0, sticky="w", pady=(12, 0))
+        ToggleChip(options, self.tr("유사 이미지 비교"), self.similar_images, self.colors).grid(row=0, column=1, sticky="w", padx=(0, 12))
+        ToggleChip(options, self.tr("영상 주요 장면 비교"), self.similar_videos, self.colors).grid(row=0, column=2, sticky="w", padx=(0, 12))
+        tk.Label(options, text=self.tr("이미지 민감도"), bg=self.colors["surface"], fg=self.colors["muted"], font=("Segoe UI", 10)).grid(row=1, column=0, sticky="w", pady=(12, 0))
         self.image_threshold = tk.IntVar(value=8)
         ValueSlider(options, self.image_threshold, 2, 18, self.colors).grid(row=1, column=1, sticky="w", pady=(9, 0))
-        tk.Label(options, text="낮음", bg=self.colors["surface"], fg=self.colors["muted"], font=("Segoe UI", 9)).grid(row=1, column=2, sticky="w", pady=(12, 0))
-        tk.Label(options, text="영상 민감도", bg=self.colors["surface"], fg=self.colors["muted"], font=("Segoe UI", 10)).grid(row=1, column=3, sticky="w", padx=(28, 0), pady=(12, 0))
+        tk.Label(options, text=self.tr("낮음"), bg=self.colors["surface"], fg=self.colors["muted"], font=("Segoe UI", 9)).grid(row=1, column=2, sticky="w", pady=(12, 0))
+        tk.Label(options, text=self.tr("영상 민감도"), bg=self.colors["surface"], fg=self.colors["muted"], font=("Segoe UI", 10)).grid(row=1, column=3, sticky="w", padx=(28, 0), pady=(12, 0))
         self.video_threshold = tk.IntVar(value=10)
         ValueSlider(options, self.video_threshold, 3, 20, self.colors).grid(row=1, column=4, sticky="w", pady=(9, 0))
-        tk.Label(options, text="민감도를 높이면 더 넓게 후보를 찾습니다.", bg=self.colors["surface"], fg=self.colors["muted"], font=("Segoe UI", 10)).grid(row=2, column=1, columnspan=4, sticky="w", pady=(9, 0))
+        tk.Label(options, text=self.tr("민감도를 높이면 더 넓게 후보를 찾습니다."), bg=self.colors["surface"], fg=self.colors["muted"], font=("Segoe UI", 10)).grid(row=2, column=1, columnspan=4, sticky="w", pady=(9, 0))
 
         result_header = ttk.Frame(frame, style="App.TFrame")
         result_header.grid(row=5, column=0, sticky="ew", pady=(1, 7))
         result_header.columnconfigure(0, weight=1)
-        ttk.Label(result_header, text="분석 결과", style="App.TLabel", font=("Segoe UI", 12, "bold")).grid(row=0, column=0, sticky="w")
-        self.summary = tk.Label(result_header, text="폴더를 추가하고 분석을 시작하세요.", bg=self.colors["bg"], fg=self.colors["muted"], font=("Segoe UI", 10))
+        ttk.Label(result_header, text=self.tr("분석 결과"), style="App.TLabel", font=("Segoe UI", 12, "bold")).grid(row=0, column=0, sticky="w")
+        self.summary = tk.Label(result_header, text=self.tr("폴더를 추가하고 분석을 시작하세요."), bg=self.colors["bg"], fg=self.colors["muted"], font=("Segoe UI", 10))
         self.summary.grid(row=0, column=1, sticky="e")
 
         table_card = tk.Frame(frame, bg=self.colors["surface"], padx=1, pady=1, highlightthickness=1, highlightbackground=self.colors["border"])
@@ -397,12 +482,12 @@ class DuplicateMediaFinder:
         table_card.columnconfigure(0, weight=1)
         columns = ("role", "kind", "size", "details", "path")
         self.tree = ttk.Treeview(table_card, columns=columns, show="tree headings", selectmode="extended")
-        self.tree.heading("#0", text="중복 그룹 / 파일")
-        self.tree.heading("role", text="구분")
-        self.tree.heading("kind", text="유형")
-        self.tree.heading("size", text="크기")
-        self.tree.heading("details", text="메타데이터")
-        self.tree.heading("path", text="경로")
+        self.tree.heading("#0", text=self.tr("중복 그룹 / 파일"))
+        self.tree.heading("role", text=self.tr("구분"))
+        self.tree.heading("kind", text=self.tr("유형"))
+        self.tree.heading("size", text=self.tr("크기"))
+        self.tree.heading("details", text=self.tr("메타데이터"))
+        self.tree.heading("path", text=self.tr("경로"))
         self.tree.column("#0", width=310, minwidth=230)
         self.tree.column("role", width=125, anchor="center")
         self.tree.column("kind", width=90, anchor="center")
@@ -420,30 +505,30 @@ class DuplicateMediaFinder:
         bottom = ttk.Frame(frame, style="App.TFrame")
         bottom.grid(row=7, column=0, sticky="ew", pady=(10, 0))
         bottom.columnconfigure(0, weight=1)
-        self.status = tk.StringVar(value="준비됨")
+        self.status = tk.StringVar(value=self.tr("준비됨"))
         ttk.Label(bottom, textvariable=self.status, style="Muted.TLabel").grid(row=0, column=0, sticky="w")
         self.progress = ttk.Progressbar(bottom, mode="determinate", length=220, style="Horizontal.TProgressbar")
         self.progress.grid(row=0, column=1, sticky="e", padx=(8, 10))
-        self.scan_button = ttk.Button(bottom, text="🔎  중복 탐색", style="Accent.TButton", command=self.start_scan)
+        self.scan_button = ttk.Button(bottom, text=self.tr("🔎  중복 탐색"), style="Accent.TButton", command=self.start_scan)
         self.scan_button.grid(row=0, column=2, padx=(0, 7))
-        ttk.Button(bottom, text="후보 자동 선택", command=self.select_recommended).grid(row=0, column=3, padx=(0, 7))
-        ttk.Button(bottom, text="선택 항목 휴지통으로", command=self.delete_selected).grid(row=0, column=4, padx=(0, 7))
-        ttk.Button(bottom, text="파일 열기", command=self.open_selected).grid(row=0, column=5)
+        ttk.Button(bottom, text=self.tr("후보 자동 선택"), command=self.select_recommended).grid(row=0, column=3, padx=(0, 7))
+        ttk.Button(bottom, text=self.tr("선택 항목 휴지통으로"), command=self.delete_selected).grid(row=0, column=4, padx=(0, 7))
+        ttk.Button(bottom, text=self.tr("파일 열기"), command=self.open_selected).grid(row=0, column=5)
         deps = []
         if not tool_path("ffmpeg") or not tool_path("ffprobe"):
-            deps.append("FFmpeg 미설치: 영상 길이/장면 비교 제한")
+            deps.append(self.tr("FFmpeg 미설치: 영상 길이/장면 비교 제한"))
         try:
             import PIL  # noqa: F401
         except ImportError:
-            deps.append("Pillow 미설치: 이미지/영상 유사 비교 제한")
+            deps.append(self.tr("Pillow 미설치: 이미지/영상 유사 비교 제한"))
         if deps:
             self.status.set(" · ".join(deps))
 
     def add_folder(self):
         if len(self.folders) >= MAX_FOLDERS:
-            messagebox.showinfo("폴더 제한", f"최대 {MAX_FOLDERS}개 폴더까지 선택할 수 있습니다.")
+            messagebox.showinfo(self.tr("폴더 제한"), self.tr("최대 {count}개 폴더까지 선택할 수 있습니다.", count=MAX_FOLDERS))
             return
-        folder = filedialog.askdirectory(title="분석할 폴더 선택")
+        folder = filedialog.askdirectory(title=self.tr("분석할 폴더 선택"))
         if not folder:
             return
         folder = str(Path(folder).resolve())
@@ -464,14 +549,14 @@ class DuplicateMediaFinder:
         if self.running:
             return
         if not self.folders:
-            messagebox.showwarning("폴더 선택", "먼저 분석할 폴더를 하나 이상 추가해 주세요.")
+            messagebox.showwarning(self.tr("폴더 선택"), self.tr("먼저 분석할 폴더를 하나 이상 추가해 주세요."))
             return
         self.running = True
         self.stop_event.clear()
         self.scan_button.configure(state="disabled")
         self.progress.configure(value=0, maximum=1)
-        self.status.set("파일을 찾고 메타데이터를 분석하는 중…")
-        self.summary.configure(text="분석 중")
+        self.status.set(self.tr("파일을 찾고 메타데이터를 분석하는 중…"))
+        self.summary.configure(text=self.tr("분석 중"))
         self.tree.delete(*self.tree.get_children())
         folders = list(self.folders)
         recursive = self.recursive.get()
@@ -492,21 +577,21 @@ class DuplicateMediaFinder:
                 if kind == "progress":
                     index, total, name = payload
                     self.progress.configure(maximum=max(total, 1), value=index)
-                    self.status.set(f"분석 중 {index:,} / {total:,} · {name}")
+                    self.status.set(f"{self.tr('분석 중')} {index:,} / {total:,} · {name}")
                 elif kind == "done":
                     self.records, self.groups = payload
                     self._show_groups()
                     self.running = False
                     self.scan_button.configure(state="normal")
                     duplicate_files = sum(len(group["records"]) - 1 for group in self.groups)
-                    self.summary.configure(text=f"미디어 {len(self.records):,}개 · 중복 그룹 {len(self.groups):,}개 · 후보 {duplicate_files:,}개")
-                    self.status.set("분석 완료 · 그룹을 펼쳐 파일과 메타데이터를 확인하세요.")
+                    self.summary.configure(text=self._summary_text(duplicate_files))
+                    self.status.set(self.tr("분석 완료 · 그룹을 펼쳐 파일과 메타데이터를 확인하세요."))
                     self.progress.configure(value=self.progress["maximum"])
                 elif kind == "error":
                     self.running = False
                     self.scan_button.configure(state="normal")
-                    self.status.set("분석 중 오류가 발생했습니다.")
-                    messagebox.showerror("분석 오류", payload)
+                    self.status.set(self.tr("분석 중 오류가 발생했습니다."))
+                    messagebox.showerror(self.tr("분석 오류"), payload)
         except queue.Empty:
             pass
         self.root.after(120, self._poll)
@@ -517,8 +602,9 @@ class DuplicateMediaFinder:
         for group_index, group in enumerate(self.groups, 1):
             members = group["records"]
             reclaim = sum(item["size"] for item in members[1:])
-            label = "완전 일치" if group["exact"] else "유사 후보"
-            group_id = self.tree.insert("", "end", text=f"그룹 {group_index:03} · {label} · {len(members)}개", values=(f"약 {format_size(reclaim)} 절약", "", "", ""), open=True)
+            label = self.tr("완전 일치") if group["exact"] else self.tr("유사 후보")
+            group_title = f"Group {group_index:03}" if self.language == "en" else f"그룹 {group_index:03}"
+            group_id = self.tree.insert("", "end", text=f"{group_title} · {label} · {len(members)}", values=(self.tr("약 {size} 절약", size=format_size(reclaim)), "", "", ""), open=True)
             for index, rec in enumerate(members):
                 if rec["kind"] == "이미지":
                     details = f"{rec['meta'].get('width', '?')} × {rec['meta'].get('height', '?')} · {rec['meta'].get('format', '')}"
@@ -526,8 +612,8 @@ class DuplicateMediaFinder:
                         details += f" · {rec['meta']['exif_date']}"
                 else:
                     details = f"{format_duration(rec.get('duration'))} · {rec['meta'].get('width', '?')} × {rec['meta'].get('height', '?')} · {rec['meta'].get('codec', '')}"
-                role = "보관 추천" if index == 0 else "정리 후보"
-                item_id = self.tree.insert(group_id, "end", text=rec["path"].name, values=(role, rec["kind"], format_size(rec["size"]), details, str(rec["path"])))
+                role = self.tr("보관 추천") if index == 0 else self.tr("정리 후보")
+                item_id = self.tree.insert(group_id, "end", text=rec["path"].name, values=(role, self.tr(rec["kind"]), format_size(rec["size"]), details, str(rec["path"])))
                 self.item_records[item_id] = rec
 
     def select_recommended(self):
@@ -536,7 +622,7 @@ class DuplicateMediaFinder:
             children = self.tree.get_children(group_id)
             for child in children[1:]:
                 self.tree.selection_add(child)
-        self.status.set("각 그룹의 첫 파일을 보관하고 나머지 후보를 선택했습니다.")
+        self.status.set(self.tr("각 그룹의 첫 파일을 보관하고 나머지 후보를 선택했습니다."))
 
     def selected_records(self):
         selected = []
@@ -553,20 +639,21 @@ class DuplicateMediaFinder:
     def delete_selected(self):
         records = self.selected_records()
         if not records:
-            messagebox.showinfo("선택 항목", "휴지통으로 보낼 파일을 선택해 주세요.")
+            messagebox.showinfo(self.tr("선택 항목"), self.tr("휴지통으로 보낼 파일을 선택해 주세요."))
             return
         total_size = sum(rec["size"] for rec in records)
-        if not messagebox.askyesno("휴지통으로 이동", f"선택한 {len(records)}개 파일({format_size(total_size)})을 휴지통으로 이동할까요?\n\n폴더 안의 파일을 직접 검토한 뒤 진행해 주세요."):
+        confirm = self.tr("선택한 {count}개 파일({size})을 휴지통으로 이동할까요?\n\n폴더 안의 파일을 직접 검토한 뒤 진행해 주세요.", count=len(records), size=format_size(total_size))
+        if not messagebox.askyesno(self.tr("휴지통으로 이동"), confirm):
             return
         moved, failures = [], []
         for rec in records:
             try:
-                send_to_recycle_bin(rec["path"])
+                send_to_recycle_bin(rec["path"], self.language)
                 moved.append(str(rec["path"]))
             except Exception as exc:
                 failures.append(f"{rec['path']} · {exc}")
         if failures:
-            messagebox.showwarning("일부 파일을 이동하지 못했습니다", "\n".join(failures[:8]))
+            messagebox.showwarning(self.tr("일부 파일을 이동하지 못했습니다"), "\n".join(failures[:8]))
         if moved:
             moved_paths = set(moved)
             self.records = [rec for rec in self.records if str(rec["path"]) not in moved_paths]
@@ -578,8 +665,8 @@ class DuplicateMediaFinder:
             self.groups = updated_groups
             self._show_groups()
             duplicate_files = sum(len(group["records"]) - 1 for group in self.groups)
-            self.summary.configure(text=f"미디어 {len(self.records):,}개 · 중복 그룹 {len(self.groups):,}개 · 후보 {duplicate_files:,}개")
-            self.status.set(f"{len(moved)}개 파일을 휴지통으로 이동했습니다. 남은 분석 결과를 갱신했습니다.")
+            self.summary.configure(text=self._summary_text(duplicate_files))
+            self.status.set(self.tr("{count}개 파일을 휴지통으로 이동했습니다. 남은 분석 결과를 갱신했습니다.", count=len(moved)))
 
     def open_selected(self):
         records = self.selected_records()
@@ -592,7 +679,12 @@ class DuplicateMediaFinder:
         try:
             os.startfile(str(records[0]["path"]))
         except Exception as exc:
-            messagebox.showerror("파일 열기", str(exc))
+            messagebox.showerror(self.tr("파일 열기"), str(exc))
+
+    def _summary_text(self, duplicate_files):
+        if self.language == "en":
+            return f"{len(self.records):,} media · {len(self.groups):,} groups · {duplicate_files:,} candidates"
+        return f"미디어 {len(self.records):,}개 · 중복 그룹 {len(self.groups):,}개 · 후보 {duplicate_files:,}개"
 
 
 if __name__ == "__main__":
